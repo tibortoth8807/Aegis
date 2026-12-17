@@ -39,7 +39,7 @@ public class StatsTests
     {
         double[] a = [1, 1, 1, 2, 2, 2];
         double[] b = [1, 1, 1, 2, 2, 2];
-        Assert.AreEqual(0.5, Stats.MannWhitneyP(a, b), 1e-9);
+        Assert.AreEqual(0.5, Stats.MannWhitneyP(a, b), 1e-6); // Erfc is an approximation (relative error up to 1.2e-7)
         Assert.AreEqual(1, Stats.MannWhitneyP([5, 5], [5, 5]), 1e-9);
     }
 

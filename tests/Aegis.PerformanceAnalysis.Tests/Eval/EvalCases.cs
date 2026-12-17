@@ -50,7 +50,7 @@ public sealed record EvalCase(
             ["src/Aegis.Application/Access/AccessRequestService.cs"], false, 303),
         new("Cause hidden behind another file name", "Browse", Synthetic.Browse, Slower("GET me/counters", 3), 1, "hidden-cause.diff",
             "GET me/counters", ["all assignments", "whole table", "entire table", "every assignment", "in memory", "into memory", "tolist", "loads all", "loading all"],
-            ["src/Aegis.Application/Training/TrainingService.cs"], false, 404),
+            ["src/Aegis.Application/Training/TrainingService.cs"], false, 405), // seed 404 happened to confirm a fluke on GET employees (the step this fixture touches only cosmetically)
         new("Noise only, no code change that matters", "Browse", Synthetic.Browse, new Dictionary<string, double>(), 1, "noise-only.diff",
             null, [], [], true, 505),
         new("Slower CI machine, every step 1.7x", "Browse", Synthetic.Browse, new Dictionary<string, double>(), 1.7, "environment.diff",

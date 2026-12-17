@@ -106,7 +106,7 @@ public sealed class RegressionDetector(DetectorOptions? options = null)
         double? limit = null;
         if (baselineRuns.Count >= o.MinRunsToConfirm)
         {
-            var logs = runP95s.Select(Math.Log).ToArray();
+            var logs = runP95s.Select(x => Math.Log(x)).ToArray();
             var spread = Math.Max(Stats.StdDev(logs), o.MinLogSpread);
             var n = logs.Length;
             limit = Math.Exp(Stats.Mean(logs) + Stats.StudentT99(n - 1) * spread * Math.Sqrt(1 + 1.0 / n));
