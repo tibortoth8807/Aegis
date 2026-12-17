@@ -1,0 +1,49 @@
+diff --git a/src/Aegis.Application/Access/AccessRequestService.cs b/src/Aegis.Application/Access/AccessRequestService.cs
+--- a/src/Aegis.Application/Access/AccessRequestService.cs
++++ b/src/Aegis.Application/Access/AccessRequestService.cs
+@@ -81,13 +81,24 @@ public sealed class AccessRequestService
+         var total = await query.CountAsync(ct);
+         var awaiting = AwaitingDecision(db.AccessRequests.AsNoTracking(), me).Select(r => r.Id);
+-        var items = await (q.Desc || q.Sort is null ? query.OrderByDescending(r => r.CreatedAt) : query.OrderBy(r => r.CreatedAt))
+-            .Skip(q.Skip).Take(q.Size)
+-            .Select(r => new RequestListItem(
+-                r.Id, r.Number, r.Status.ToString(), r.Role!.System!.Name, r.Role.Name, r.Role.Privileged,
+-                r.Requester!.FirstName + " " + r.Requester.LastName, r.Beneficiary!.FirstName + " " + r.Beneficiary.LastName,
+-                r.CreatedAt, r.ValidUntil, awaiting.Contains(r.Id)))
+-            .ToListAsync(ct);
++        // simpler to read than one big projection; names are formatted by the shared helper now
++        var page = await (q.Desc || q.Sort is null ? query.OrderByDescending(r => r.CreatedAt) : query.OrderBy(r => r.CreatedAt))
++            .Skip(q.Skip).Take(q.Size)
++            .ToListAsync(ct);
++        var items = new List<RequestListItem>();
++        foreach (var r in page)
++        {
++            var role = await db.Roles.Include(x => x.System).FirstAsync(x => x.Id == r.RoleId, ct);
++            var requester = await db.Employees.FirstAsync(e => e.Id == r.RequesterId, ct);
++            var beneficiary = await db.Employees.FirstAsync(e => e.Id == r.BeneficiaryId, ct);
++            var isAwaiting = await awaiting.ContainsAsync(r.Id, ct);
++            items.Add(new RequestListItem(r.Id, r.Number, r.Status.ToString(), role.System!.Name, role.Name, role.Privileged,
++                Names.Full(requester), Names.Full(beneficiary), r.CreatedAt, r.ValidUntil, isAwaiting));
++        }
+         return new Page<RequestListItem>(items, total, q.Page, q.Size);
+     }
+diff --git a/src/Aegis.Application/Common/Names.cs b/src/Aegis.Application/Common/Names.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Aegis.Application/Common/Names.cs
+@@ -0,0 +1,8 @@
++using Aegis.Domain.People;
++
++namespace Aegis.Application.Common;
++
++public static class Names
++{
++    public static string Full(Employee e) => $"{e.FirstName} {e.LastName}";
++}
+diff --git a/src/Aegis.Application/Training/TrainingService.cs b/src/Aegis.Application/Training/TrainingService.cs
+--- a/src/Aegis.Application/Training/TrainingService.cs
++++ b/src/Aegis.Application/Training/TrainingService.cs
+@@ -40,7 +40,7 @@ public sealed class TrainingService
+-    /// <summary>Assignments of the current user.</summary>
++    /// <summary>Assignments of the signed-in user, newest first.</summary>
+     public async Task<IReadOnlyList<AssignmentDto>> MineAsync(CancellationToken ct)

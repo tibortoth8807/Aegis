@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>Command line: compares the latest load-test results with earlier runs and explains regressions.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Aegis.PerformanceAnalysis\Aegis.PerformanceAnalysis.csproj" />
+    <!-- the Ollama / OpenAI-compatible clients of the assistant -->
+    <ProjectReference Include="..\Aegis.Infrastructure\Aegis.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

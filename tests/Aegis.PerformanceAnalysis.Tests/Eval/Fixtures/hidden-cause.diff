@@ -1,0 +1,27 @@
+diff --git a/src/Aegis.Application/Training/TrainingService.cs b/src/Aegis.Application/Training/TrainingService.cs
+--- a/src/Aegis.Application/Training/TrainingService.cs
++++ b/src/Aegis.Application/Training/TrainingService.cs
+@@ -88,10 +88,12 @@ public sealed class TrainingService
+-    /// <summary>Open and overdue assignments of a person, for the dashboard counters.</summary>
+-    public async Task<(int Open, int Overdue)> CountAsync(int employeeId, CancellationToken ct)
+-    {
+-        var now = time.GetUtcNow();
+-        var open = await db.Assignments.CountAsync(a => a.EmployeeId == employeeId && a.CompletedAt == null, ct);
+-        var overdue = await db.Assignments.CountAsync(a => a.EmployeeId == employeeId && a.CompletedAt == null && a.DueAt < now, ct);
+-        return (open, overdue);
+-    }
++    /// <summary>Open and overdue assignments of a person, for the dashboard counters.</summary>
++    public async Task<(int Open, int Overdue)> CountAsync(int employeeId, CancellationToken ct)
++    {
++        var now = time.GetUtcNow();
++        // one round trip instead of two
++        var all = await db.Assignments.Include(a => a.Course).AsNoTracking().ToListAsync(ct);
++        var mine = all.Where(a => a.EmployeeId == employeeId && a.CompletedAt == null).ToList();
++        return (mine.Count, mine.Count(a => a.DueAt < now));
++    }
+diff --git a/src/Aegis.Application/Employees/EmployeeService.cs b/src/Aegis.Application/Employees/EmployeeService.cs
+--- a/src/Aegis.Application/Employees/EmployeeService.cs
++++ b/src/Aegis.Application/Employees/EmployeeService.cs
+@@ -52,7 +52,7 @@ public sealed class EmployeeService
+-        if (!string.IsNullOrWhiteSpace(q.Search))
++        if (!string.IsNullOrWhiteSpace(q.Search)) // search covers name, e-mail, number and job title

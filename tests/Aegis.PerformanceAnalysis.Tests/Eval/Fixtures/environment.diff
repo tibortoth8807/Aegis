@@ -1,0 +1,7 @@
+diff --git a/docs/architecture.md b/docs/architecture.md
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -10,3 +10,5 @@
+ The API is stateless; every request reads what it needs from the database.
++
++Performance tests run in-process on the CI runner.

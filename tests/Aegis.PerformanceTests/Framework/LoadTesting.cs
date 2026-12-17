@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Aegis.PerformanceAnalysis;
 
 namespace Aegis.PerformanceTests.Framework;
 
@@ -108,6 +109,8 @@ public sealed class LoadReport(string scenario, LoadProfile profile, TimeSpan el
     public string Scenario { get; } = scenario;
     public LoadProfile Profile { get; } = profile;
     public TimeSpan Elapsed { get; } = elapsed;
+    /// <summary>Every timed call, kept so the run can be compared statistically with earlier runs.</summary>
+    public IReadOnlyList<Sample> Samples { get; } = samples;
     public int Total => samples.Count;
     public int Errors => samples.Count(s => !s.Ok);
     public double ErrorRate => Total == 0 ? 1 : (double)Errors / Total;
@@ -163,7 +166,17 @@ public sealed class LoadReport(string scenario, LoadProfile profile, TimeSpan el
         return sb.ToString();
     }
 
-    /// <summary>Writes perf-results/{scenario}.json and .md, and appends to the GitHub job summary when running in Actions.</summary>
+    /// <summary>This run in the format the regression detector compares: successful latencies per step, commit, environment.</summary>
+    public PerfRun ToRun() => new(
+        Scenario,
+        Environment.GetEnvironmentVariable("GITHUB_SHA") ?? Environment.GetEnvironmentVariable("AEGIS_PERF_COMMIT") ?? "local",
+        DateTimeOffset.UtcNow,
+        Environment.GetEnvironmentVariable("AEGIS_PERF_URL") ?? "in-process",
+        Samples.GroupBy(x => x.Step).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new StepSamples(g.Key, StepSamples.Downsample(g.Where(x => x.Ok).Select(x => Math.Round(x.Milliseconds, 3)).ToList()), g.Count(x => !x.Ok)))
+            .ToList());
+
+    /// <summary>Writes perf-results/{scenario}.json, .run.json and .md, and appends to the GitHub job summary when running in Actions.</summary>
     public void Save(IReadOnlyList<string> violations)
     {
         var dir = Environment.GetEnvironmentVariable("AEGIS_PERF_OUT") ?? Path.Combine(AppContext.BaseDirectory, "perf-results");
@@ -173,6 +186,8 @@ public sealed class LoadReport(string scenario, LoadProfile profile, TimeSpan el
         {
             Scenario, Profile.VirtualUsers, Seconds = Elapsed.TotalSeconds, Total, Errors, Rps, ErrorRate, Steps, ErrorKinds, Violations = violations,
         }, new JsonSerializerOptions { WriteIndented = true }));
+        // raw latencies for the regression analysis (tools/Aegis.PerfAnalyzer)
+        File.WriteAllText(Path.Combine(dir, file + ".run.json"), JsonSerializer.Serialize(ToRun(), PerfRunStore.Json));
         var md = ToMarkdown(violations);
         File.WriteAllText(Path.Combine(dir, file + ".md"), md);
         var summary = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");

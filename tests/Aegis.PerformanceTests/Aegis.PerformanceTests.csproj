@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aegis.Api\Aegis.Api.csproj" />
+    <ProjectReference Include="..\..\src\Aegis.PerformanceAnalysis\Aegis.PerformanceAnalysis.csproj" />
     <!-- reuses the in-memory test host of the integration tests -->
     <Compile Include="..\Aegis.IntegrationTests\AegisFactory.cs" Link="AegisFactory.cs" />
   </ItemGroup>

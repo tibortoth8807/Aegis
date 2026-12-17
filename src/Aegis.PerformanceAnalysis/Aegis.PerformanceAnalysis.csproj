@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Performance regression analysis: a statistical detector that gates the build, and an AI analyst that explains what slowed down and why.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- only for IChatModel / ChatTurn, so the analyst can use the same language-model clients as the assistant -->
+    <ProjectReference Include="..\Aegis.Application\Aegis.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aegis.PerformanceAnalysis.Tests" />
+  </ItemGroup>
+</Project>

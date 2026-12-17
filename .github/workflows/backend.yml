@@ -20,6 +20,8 @@ jobs:
       - run: dotnet build Aegis.slnx --no-restore -c Release
       - name: Unit tests (domain, state machines, assistant, file formats - Moq)
         run: dotnet test tests/Aegis.UnitTests --no-build -c Release --logger "trx;LogFileName=unit.trx" --collect "XPlat Code Coverage"
+      - name: Performance analysis tests (statistics, analysts with a scripted model, rule-based evaluation)
+        run: dotnet test tests/Aegis.PerformanceAnalysis.Tests --no-build -c Release --filter "TestCategory!=AiEval" --logger "trx;LogFileName=perf-analysis.trx"
       - name: Integration tests (real API + EF Core + SQLite, every layer)
         run: dotnet test tests/Aegis.IntegrationTests --no-build -c Release --logger "trx;LogFileName=integration.trx"
       - uses: actions/upload-artifact@v4
@@ -34,20 +36,48 @@ jobs:
     needs: build-test
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the analyst diffs the measured commit against the baseline commit
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Restore earlier runs (the baseline)
+        uses: actions/cache/restore@v4
+        with:
+          path: perf-history
+          key: perf-history-${{ github.run_id }}
+          restore-keys: perf-history-
       - name: Load scenarios with thresholds (results in the job summary)
         env:
           AEGIS_PERF_USERS: '20'
           AEGIS_PERF_SECONDS: '15'
           AEGIS_PERF_OUT: ${{ github.workspace }}/perf-results
         run: dotnet test tests/Aegis.PerformanceTests -c Release --filter TestCategory=Performance --logger "console;verbosity=normal"
+      - name: Regression analysis (statistics decide, the analyst explains)
+        if: success() || failure()
+        env:
+          # with the secret set, an OpenAI-compatible model explains regressions; without it the rule-based analyst does
+          AEGIS_ANALYST_PROVIDER: ${{ secrets.AEGIS_ANALYST_API_KEY != '' && 'openai' || 'rules' }}
+          AEGIS_ANALYST_ENDPOINT: ${{ vars.AEGIS_ANALYST_ENDPOINT || 'https://api.openai.com' }}
+          AEGIS_ANALYST_MODEL: ${{ vars.AEGIS_ANALYST_MODEL || 'gpt-4o-mini' }}
+          AEGIS_ANALYST_API_KEY: ${{ secrets.AEGIS_ANALYST_API_KEY }}
+        run: >
+          dotnet run --project src/Aegis.PerfAnalyzer -c Release --
+          --results perf-results --history perf-history --repo . --out perf-analysis
+          ${{ github.ref == 'refs/heads/main' && '--record' || '' }}
+      - name: Keep this run as part of the baseline (main only)
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: perf-history
+          key: perf-history-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: performance-results
-          path: perf-results/
+          path: |
+            perf-results/
+            perf-analysis/
 
   sqlserver:
     name: Schema on SQL Server

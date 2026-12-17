@@ -1,0 +1,50 @@
+name: AI analyst evaluation
+
+# Scores the AI performance analyst on injected regressions (tests/Aegis.PerformanceAnalysis.Tests/Eval).
+# Manual: it calls a language model. "ollama" runs a small open model on the runner itself (free, slow);
+# "openai" uses any OpenAI-compatible endpoint with the AEGIS_ANALYST_API_KEY secret.
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: ollama or openai
+        default: ollama
+        type: choice
+        options: [ollama, openai]
+      model:
+        description: model name (ollama tag or API model)
+        default: qwen2.5:7b
+      min_score:
+        description: minimum share of points to pass
+        default: '0.7'
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Start Ollama and pull the model
+        if: inputs.provider == 'ollama'
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://localhost:11434/api/tags && break; sleep 2; done
+          ollama pull "${{ inputs.model }}"
+      - name: Evaluate
+        env:
+          AEGIS_EVAL_PROVIDER: ${{ inputs.provider }}
+          AEGIS_EVAL_MODEL: ${{ inputs.model }}
+          AEGIS_EVAL_ENDPOINT: ${{ inputs.provider == 'ollama' && 'http://localhost:11434' || (vars.AEGIS_ANALYST_ENDPOINT || 'https://api.openai.com') }}
+          AEGIS_EVAL_API_KEY: ${{ secrets.AEGIS_ANALYST_API_KEY }}
+          AEGIS_EVAL_MIN_SCORE: ${{ inputs.min_score }}
+          AEGIS_EVAL_OUT: ${{ github.workspace }}/eval-results
+        run: dotnet test tests/Aegis.PerformanceAnalysis.Tests -c Release --filter "TestCategory=AiEval" --logger "console;verbosity=detailed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-eval
+          path: eval-results/

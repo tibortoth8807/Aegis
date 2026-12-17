@@ -146,15 +146,63 @@ seed/demo-data.json      the fictional company - used by the .NET seeder and the
 |---|---|---|
 | **Unit** | State machines, four-eyes rules, validity, assistant intents (EN + HU), Excel/CSV/LDIF formats, provisioning with a mocked gateway and LLM | MSTest, **Moq** (`Mock<IProvisioningGateway>`, `Mock<IChatModel>`, `Mock<DbSet<T>>`) – no I/O |
 | **Integration** | The real API in-process: HTTP → controllers → services → EF Core → SQLite, seeded company. Auth, error contract, full approval flow over HTTP, concurrency, exports, import preview, daily jobs with a controllable clock | `WebApplicationFactory<Program>`, a fresh in-memory database per test; plus a CI job that starts the API on **SQL Server** |
-| **Performance** | A small load-testing framework ([`LoadTesting.cs`](tests/Aegis.PerformanceTests/Framework/LoadTesting.cs)): virtual users, ramp-up, weighted mixes or user journeys, p50/p90/p95/p99, throughput, error rates, **thresholds** that fail the build, JSON + Markdown results in the GitHub job summary | In-process for CI, or `AEGIS_PERF_URL=https://…` against a deployed API |
+| **Performance** | A small load-testing framework ([`LoadTesting.cs`](tests/Aegis.PerformanceTests/Framework/LoadTesting.cs)): virtual users, ramp-up, weighted mixes or user journeys, p50/p90/p95/p99, throughput, error rates, **thresholds** that fail the build, JSON + Markdown results in the GitHub job summary. Every run is also compared with the previous ones: **[regression analysis](#performance-regression-analysis-statistics-decide-ai-explains)** | In-process for CI, or `AEGIS_PERF_URL=https://…` against a deployed API |
 | **UI** | Approval flow across three personas, rejection with reason, rule messages, role-based menus, HR registration, Excel download, the assistant in Hungarian, import preview on mobile | Playwright with **page objects**, desktop + mobile, no console errors allowed |
 
 ```bash
 dotnet test tests/Aegis.UnitTests
 dotnet test tests/Aegis.IntegrationTests
 dotnet test tests/Aegis.PerformanceTests --filter TestCategory=Performance
+dotnet test tests/Aegis.PerformanceAnalysis.Tests --filter "TestCategory!=AiEval"
 cd frontend && npm test && npx playwright test
 ```
+
+## Performance regression analysis: statistics decide, AI explains
+
+A threshold such as "p95 < 500 ms" only catches disasters. A change that makes one endpoint three times slower but
+still under the limit goes through. So every load-test run is kept, and the next one is compared with them, in two
+layers that do different jobs:
+
+| | Classic layer (gate) | AI layer (analyst) |
+|---|---|---|
+| Question | *Did a step get slower?* | *Why?* |
+| How | Mann-Whitney U test on the raw latencies (within-run noise) **and** a 99 % prediction interval over the previous 5 runs' p95 (run-to-run noise: CI machines differ) | A language model reads the verdicts, then calls tools (changed files, diffs, history, distributions) and names the cause: N+1 query, dropped index, blocking on async code… |
+| Output | no change · suspected · **confirmed** (fails the build) · faster | A short explanation per regressed step, with files and confidence, in the job summary |
+| Deterministic | yes | no, so it never decides pass/fail |
+
+```text
+perf-results/*.run.json ──► RegressionDetector ──► verdicts ──► gate (exit code)
+perf-history/ (earlier runs) ─┘          │
+git diff baseline..HEAD ────────────────►├──► LlmExplainer ──► guardrails ──► job summary
+                                         └──► RuleBasedExplainer (no model, or the model failed)
+```
+
+**Guardrails** around the model: it sees only numbers computed by code and is told to quote only those; findings for
+steps or files that do not exist are dropped; a "regression" the statistics do not support is flagged; any failure
+or two non-JSON answers fall back to the rule-based analyst. Tools use a small JSON protocol in plain text, so any
+chat model works: Ollama locally (free), or any OpenAI-compatible endpoint.
+
+**Is the AI any good? It is measured.** [`Eval/`](tests/Aegis.PerformanceAnalysis.Tests/Eval) holds six cases with
+an injected slowdown and a realistic git diff against this code base: an N+1 query in the request list, a dropped
+index, sync-over-async in request creation, a cause hidden in a file whose name does not match the endpoint, pure
+noise, and a slower CI machine that makes everything 1.7x slower. Each analyst is scored on finding the step, naming
+the cause, naming the file and not raising false alarms. The rule-based analyst is the yardstick: it finds steps and
+files by name but cannot name a cause, so the gap between the two columns is what the model adds.
+
+```bash
+# the statistics and the rule-based analyst
+dotnet run --project src/Aegis.PerfAnalyzer -- --results perf-results --history perf-history --repo . --record
+
+# with a local model
+ollama pull qwen2.5:7b
+AEGIS_ANALYST_PROVIDER=ollama AEGIS_ANALYST_MODEL=qwen2.5:7b dotnet run --project src/Aegis.PerfAnalyzer -- ...
+AEGIS_EVAL_PROVIDER=ollama AEGIS_EVAL_MODEL=qwen2.5:7b dotnet test tests/Aegis.PerformanceAnalysis.Tests --filter TestCategory=AiEval
+```
+
+In CI the history lives in the Actions cache (main branch runs only). With the `AEGIS_ANALYST_API_KEY` secret set,
+an OpenAI-compatible model explains regressions; without it the rule-based analyst does. The
+[AI analyst evaluation](.github/workflows/ai-eval.yml) workflow runs the scorecard on demand, with Ollama on the
+runner or a hosted model. Details and the calibration of the thresholds: [docs/performance-analysis.md](docs/performance-analysis.md).
 
 ## The assistant
 

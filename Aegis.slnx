@@ -4,11 +4,14 @@
     <Project Path="src/Aegis.Application/Aegis.Application.csproj" />
     <Project Path="src/Aegis.Infrastructure/Aegis.Infrastructure.csproj" />
     <Project Path="src/Aegis.Api/Aegis.Api.csproj" />
+    <Project Path="src/Aegis.PerformanceAnalysis/Aegis.PerformanceAnalysis.csproj" />
+    <Project Path="src/Aegis.PerfAnalyzer/Aegis.PerfAnalyzer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Aegis.UnitTests/Aegis.UnitTests.csproj" />
     <Project Path="tests/Aegis.IntegrationTests/Aegis.IntegrationTests.csproj" />
     <Project Path="tests/Aegis.PerformanceTests/Aegis.PerformanceTests.csproj" />
+    <Project Path="tests/Aegis.PerformanceAnalysis.Tests/Aegis.PerformanceAnalysis.Tests.csproj" />
   </Folder>
   <Folder Name="/solution items/">
     <File Path="Directory.Build.props" />

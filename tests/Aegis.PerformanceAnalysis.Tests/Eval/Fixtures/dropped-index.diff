@@ -1,0 +1,35 @@
+diff --git a/src/Aegis.Infrastructure/Persistence/AegisDbContext.cs b/src/Aegis.Infrastructure/Persistence/AegisDbContext.cs
+--- a/src/Aegis.Infrastructure/Persistence/AegisDbContext.cs
++++ b/src/Aegis.Infrastructure/Persistence/AegisDbContext.cs
+@@ -57,9 +57,8 @@ public sealed class AegisDbContext
+         b.Entity<Employee>(e =>
+         {
+             e.HasIndex(x => x.EmployeeNumber).IsUnique();
+             e.HasIndex(x => x.Email).IsUnique();
+-            e.HasIndex(x => new { x.Status, x.LastName });
+             e.Property(x => x.EmployeeNumber).HasMaxLength(20);
+             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+diff --git a/src/Aegis.Infrastructure/Persistence/Migrations/20261210093000_TidyEmployeeIndexes.cs b/src/Aegis.Infrastructure/Persistence/Migrations/20261210093000_TidyEmployeeIndexes.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Aegis.Infrastructure/Persistence/Migrations/20261210093000_TidyEmployeeIndexes.cs
+@@ -0,0 +1,16 @@
++using Microsoft.EntityFrameworkCore.Migrations;
++
++namespace Aegis.Infrastructure.Persistence.Migrations;
++
++/// <summary>Removes an index that the query statistics showed as rarely used.</summary>
++public partial class TidyEmployeeIndexes : Migration
++{
++    protected override void Up(MigrationBuilder m) =>
++        m.DropIndex(name: "IX_Employees_Status_LastName", table: "Employees");
++
++    protected override void Down(MigrationBuilder m) =>
++        m.CreateIndex(name: "IX_Employees_Status_LastName", table: "Employees", columns: ["Status", "LastName"]);
++}
+diff --git a/frontend/src/pages/EmployeesPage.tsx b/frontend/src/pages/EmployeesPage.tsx
+--- a/frontend/src/pages/EmployeesPage.tsx
++++ b/frontend/src/pages/EmployeesPage.tsx
+@@ -12,7 +12,7 @@ export function EmployeesPage() {
+-  const [pageSize, setPageSize] = useState(25);
++  const [pageSize, setPageSize] = useState(50);
