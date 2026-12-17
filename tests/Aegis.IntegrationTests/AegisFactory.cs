@@ -5,7 +5,11 @@ using Aegis.Api.Hosting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using System.Data.Common;
+using Aegis.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Aegis.IntegrationTests;
@@ -28,18 +32,31 @@ public sealed class AegisFactory : WebApplicationFactory<Program>
 {
     public static readonly DateTimeOffset Start = new(2026, 11, 23, 9, 0, 0, TimeSpan.Zero);
 
-    // the in-memory database lives as long as one connection to it is open
-    private readonly string _connectionString = $"Data Source=aegis-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+    private readonly string? _file;
+    private readonly string _connectionString;
+    // an in-memory database lives as long as one connection to it is open
     private readonly SqliteConnection _keepAlive;
 
     public TestClock Clock { get; } = new(Start);
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
-    public AegisFactory()
+    /// <param name="onDisk">
+    /// False (default): shared-cache in-memory database, fastest for functional tests.
+    /// True: a temporary file in WAL mode, for load tests. Shared-cache SQLite locks whole tables, and Microsoft.Data.Sqlite
+    /// retries a locked statement after sleeping 150 ms, so with concurrent writers the latencies measure that sleep
+    /// rather than the API. WAL lets readers run alongside the single writer, as on a real database.
+    /// </param>
+    public AegisFactory(bool onDisk = false)
     {
+        _file = onDisk ? Path.Combine(Path.GetTempPath(), $"aegis-{Guid.NewGuid():N}.db") : null;
+        _connectionString = _file is null ? $"Data Source=aegis-{Guid.NewGuid():N};Mode=Memory;Cache=Shared" : $"Data Source={_file}";
         _keepAlive = new SqliteConnection(_connectionString);
         _keepAlive.Open();
+        if (_file is null) return;
+        using var wal = _keepAlive.CreateCommand();
+        wal.CommandText = "PRAGMA journal_mode=WAL;";
+        wal.ExecuteNonQuery();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -49,7 +66,11 @@ public sealed class AegisFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Aegis", _connectionString);
         builder.UseSetting("Jobs:Enabled", "false");
         builder.UseSetting("Assistant:Provider", "builtin");
-        builder.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Clock));
+        builder.ConfigureTestServices(s =>
+        {
+            s.AddSingleton<TimeProvider>(Clock);
+            if (_file is not null) s.ConfigureDbContext<AegisDbContext>(o => o.AddInterceptors(new BusyTimeout()));
+        });
     }
 
     /// <summary>A client signed in as the given employee number (null = anonymous).</summary>
@@ -63,7 +84,34 @@ public sealed class AegisFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) _keepAlive.Dispose();
+        if (!disposing) return;
+        _keepAlive.Dispose();
+        if (_file is null) return;
+        SqliteConnection.ClearAllPools(); // pooled connections keep the file open
+        foreach (var f in new[] { _file, _file + "-wal", _file + "-shm" })
+            try { File.Delete(f); } catch (IOException) { /* best effort: it is a temp file */ }
+    }
+
+    /// <summary>
+    /// Lets SQLite itself wait for the write lock (short, growing sleeps) instead of Microsoft.Data.Sqlite's fixed
+    /// 150 ms retry. busy_timeout is per connection, so it is set every time a pooled connection is opened.
+    /// </summary>
+    private sealed class BusyTimeout : DbConnectionInterceptor
+    {
+        public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData) => Set(connection);
+
+        public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken ct = default)
+        {
+            Set(connection);
+            return Task.CompletedTask;
+        }
+
+        private static void Set(DbConnection connection)
+        {
+            using var c = connection.CreateCommand();
+            c.CommandText = "PRAGMA busy_timeout=30000;";
+            c.ExecuteNonQuery();
+        }
     }
 }
 

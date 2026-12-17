@@ -32,7 +32,7 @@ public class ApiLoadTests
     [ClassInitialize]
     public static void Start(TestContext _)
     {
-        if (Url is null) _host = new AegisFactory();
+        if (Url is null) _host = new AegisFactory(onDisk: true);
     }
 
     [ClassCleanup]
